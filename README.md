@@ -20,6 +20,12 @@ more slowly. Restart the chat to clear it.
 Measured on an Intel i5-6300U: about 13 to 18 tokens per second.
 The model is very small, so answers are simple and often wrong.
 
+## Try it
+
+    .\.venv\Scripts\python scripts\try_it.py
+
+Asks five fixed questions and prints each answer with its speed.
+
 ## Tests
 
     .\.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
