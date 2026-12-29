@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-inference-engine: a language model, one token at a time</title>
+<meta name="description" content="An LLM inference engine written from scratch in Python and NumPy. Replay it picking its words, with real probabilities and timing.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --paper: #eef1f4;
+  --sheet: #ffffff;
+  --ink: #16223a;
+  --muted: #56627a;
+  --line: #c9d1de;
+  --cobalt: #2544c4;
+  --marker: #ffd84d;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --text: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --code: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1.0625rem/1.6 var(--text); }
+.page { max-width: 56rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
+a { color: var(--cobalt); text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--cobalt); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; justify-content: space-between; padding: 1.25rem 0; }
+header strong { font-family: var(--display); font-weight: 700; }
+h1, h2 { font-family: var(--display); line-height: 1.12; text-wrap: balance; }
+h1 { font-size: clamp(2.1rem, 6vw, 3.6rem); font-weight: 700; letter-spacing: -0.02em; margin: 2.5rem 0 1rem; max-width: 18ch; }
+h2 { font-size: 1.75rem; font-weight: 500; margin: 4rem 0 1rem; }
+p { max-width: 65ch; }
+.lede { font-size: 1.2rem; color: var(--muted); margin: 0 0 2.25rem; }
+
+.replay { background: var(--sheet); border: 2px solid var(--ink); border-radius: 6px; }
+.part { padding: 1.1rem 1.25rem; }
+.part + .part { border-top: 1px solid var(--line); }
+.part h3 { font-size: 0.95rem; font-weight: 700; margin: 0 0 0.6rem; }
+button { font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--ink); border-radius: 4px; padding: 0.35rem 0.8rem; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--paper); }
+button:disabled { opacity: 0.4; cursor: default; }
+button[aria-pressed="true"], button.primary { background: var(--ink); color: #fff; }
+button.primary:hover:not(:disabled) { background: var(--cobalt); }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.3rem; font: 0.9rem/1.3 var(--code); }
+.chip { border: 1px solid var(--line); border-radius: 3px; padding: 0.2rem 0.4rem; text-align: center; white-space: pre; }
+.chip small { display: block; color: var(--muted); font-size: 0.7rem; }
+.answer { min-height: 8.5rem; font: 1.15rem/1.7 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer mark { background: var(--marker); color: inherit; border-radius: 2px; }
+.guesses { list-style: none; margin: 0; padding: 0; }
+.guesses li { display: grid; grid-template-columns: minmax(6rem, 11rem) 1fr 4rem; gap: 0.75rem; align-items: center; padding: 0.15rem 0.3rem; border-radius: 3px; }
+.guesses li.chosen { background: var(--marker); }
+.word { font: 0.95rem var(--code); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.track { height: 0.6rem; background: rgb(22 34 58 / 0.1); }
+.fill { display: block; height: 100%; background: var(--cobalt); }
+.pct { text-align: right; font-variant-numeric: tabular-nums; }
+.status { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; }
+.note { color: var(--muted); font-size: 0.95rem; }
+label { display: inline-flex; gap: 0.4rem; align-items: center; }
+
+ol.steps { padding-left: 1.4rem; max-width: 65ch; }
+ol.steps li { margin-bottom: 0.9rem; padding-left: 0.3rem; }
+ol.steps li::marker { font-family: var(--display); font-weight: 700; }
+code { font-family: var(--code); font-size: 0.92em; }
+pre { background: var(--ink); color: #eef1f4; padding: 1rem 1.25rem; border-radius: 6px; overflow-x: auto; font: 0.9rem/1.8 var(--code); }
+footer { border-top: 1px solid var(--line); margin-top: 4rem; padding-top: 1.25rem; color: var(--muted); font-size: 0.95rem; }
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <strong>mini-inference-engine</strong>
+  <a href="https://github.com/Harsh0675/mini-inference-engine">View the code on GitHub</a>
+</header>
+
+<main>
+<h1>Watch a small language model pick its words</h1>
+<p class="lede">This inference engine is written from scratch in Python and NumPy. It runs SmolLM2-135M on a laptop processor, with no graphics card and no cloud service.</p>
+
+<section class="replay" aria-label="Replay of a recorded run">
+  <div class="part">
+    <h3 id="ask">Choose a question</h3>
+    <div class="row" id="questions" role="group" aria-labelledby="ask"></div>
+  </div>
+  <div class="part">
+    <h3>The question as tokens, the pieces the model reads (␣ is a space)</h3>
+    <div class="chips" id="tokens"></div>
+    <p class="note" id="promptNote"></p>
+  </div>
+  <div class="part">
+    <h3>Answer</h3>
+    <div class="answer" id="answer"></div>
+  </div>
+  <div class="part">
+    <h3>The model's five likeliest choices for the highlighted token</h3>
+    <ol class="guesses" id="guesses"></ol>
+  </div>
+  <div class="part row">
+    <button class="primary" id="play">Play</button>
+    <button id="next">Next token</button>
+    <button id="restart">Start over</button>
+    <label><input type="checkbox" id="real"> Recorded speed</label>
+    <span class="status" id="status"></span>
+  </div>
+</section>
+<p class="note">A recording of real runs on an Intel i5-6300U, not a live model. These runs always take the likeliest token. The chat in the code adds a little randomness. The first token takes longer because the model reads the whole prompt first.</p>
+<noscript><p>The replay needs JavaScript.</p></noscript>
+
+<h2>From a question to an answer</h2>
+<ol class="steps">
+  <li><strong>Load the model.</strong> Read its settings and about 270&nbsp;MB of weights (<a href="https://github.com/Harsh0675/mini-inference-engine/blob/main/engine/loader.py">loader.py</a>).</li>
+  <li><strong>Split the text into tokens.</strong> Each token has a number the model understands (<a href="https://github.com/Harsh0675/mini-inference-engine/blob/main/engine/tokenizer.py">tokenizer.py</a>).</li>
+  <li><strong>Run 30 layers.</strong> A cache keeps earlier work, so only the newest token is computed each time (<a href="https://github.com/Harsh0675/mini-inference-engine/blob/main/engine/model.py">model.py</a>).</li>
+  <li><strong>Pick the next token.</strong> Add it to the answer, then go back to step&nbsp;3 until the model says it has finished (<a href="https://github.com/Harsh0675/mini-inference-engine/blob/main/engine/generate.py">generate.py</a>).</li>
+</ol>
+
+<h2>What to expect from it</h2>
+<p>The model is very small. It can state a simple fact or list a few things, but it often rambles and gets sums and dates wrong. In the replay above, it talks around the sum without saying 4. Do not rely on its facts.</p>
+<p>On the same laptop the chat produced roughly 10 to 18 tokens per second. The tests compare the engine's token numbers and model outputs with Hugging Face's own libraries.</p>
+
+<h2>Run it yourself</h2>
+<p>These PowerShell commands were written for Windows with Python 3.12. The model is a download of about 270&nbsp;MB.</p>
+<pre><code>git clone https://github.com/Harsh0675/mini-inference-engine.git
+cd mini-inference-engine
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python scripts\download_model.py
+.\.venv\Scripts\python -m engine</code></pre>
+</main>
+
+<footer>Built by Harsh0675 with Claude. The model is SmolLM2-135M-Instruct by Hugging Face.</footer>
+</div>
+
+<script>
+const RUNS = [{"question":"What is the capital of France?","question_tokens":[["What",1780],[" is",314],[" the",260],[" capital",3575],[" of",282],[" France",4649],["?",47]],"prompt_length":37,"ended":true,"steps":[{"ms":438,"top":[["The",504,0.8311],["Paris",38634,0.0415],["As",1653,0.0183],["Bon",30904,0.0155],["I",57,0.014]]},{"ms":76,"top":[[" capital",3575,0.9972],[" Capital",14937,0.0007],[" official",5326,0.0005],[" French",3432,0.0004],[" exact",3018,0.0001]]},{"ms":57,"top":[[" of",282,0.986],[" city",2240,0.0125],[" and",284,0.0009],[",",28,0.0002],[" is",314,0.0001]]},{"ms":246,"top":[[" France",4649,0.9989],[" the",260,0.0008],[" French",3432,0.0002],[" a",253,0.0],[" Franc",6042,0.0]]},{"ms":76,"top":[[" is",314,0.9655],[",",28,0.0312],[".",30,0.0013],[" and",284,0.0006],[" lies",5721,0.0003]]},{"ms":48,"top":[[" Paris",7042,0.9873],[" indeed",6392,0.0024],[" typically",3431,0.0022],["Paris",38634,0.0011],[" generally",3178,0.0008]]},{"ms":62,"top":[[".",30,0.7758],[",",28,0.2229],[" (",365,0.0003],[" -",731,0.0003],[" or",355,0.0003]]},{"ms":49,"top":[["(end of answer)",2,0.373],[" It",657,0.2886],[" Paris",7042,0.1852],[" The",378,0.0243],[" I",339,0.0166]]}]},{"question":"Name three fruits.","question_tokens":[["Name",5820],[" three",1296],[" fruits",5574],[".",30]],"prompt_length":34,"ended":false,"steps":[{"ms":308,"top":[["Here",4590,0.1246],["1",33,0.1094],["The",504,0.0871],["H",56,0.0627],["\"",18,0.0424]]},{"ms":43,"top":[[" are",359,0.9355],["'s",506,0.0313],[" is",314,0.0305],[" they",502,0.0017],["’",417,0.0004]]},{"ms":44,"top":[[" three",1296,0.7154],[" some",634,0.1419],[" the",260,0.0725],[" ",216,0.0159],[" a",253,0.0136]]},{"ms":60,"top":[[" fruits",5574,0.567],[" common",1273,0.1566],[" popular",2378,0.0288],[" commonly",4278,0.0274],[" fruit",4354,0.022]]},{"ms":76,"top":[[":",42,0.3982],[" that",338,0.2883],[" you",346,0.0628],[",",28,0.0414],[" commonly",4278,0.0349]]},{"ms":60,"top":[["\n\n",1116,0.9134],["\n",198,0.0542],[" \n\n",38028,0.0161],[" \n",3717,0.0048],["(end of answer)",2,0.0015]]},{"ms":64,"top":[["1",33,0.9963],[" ",216,0.0003],["\n",198,0.0003],[" \n",3717,0.0002],["2",34,0.0002]]},{"ms":60,"top":[[".",30,0.9888],[")",25,0.008],["️",31752,0.0008],[").",595,0.0004],[".)",2677,0.0002]]},{"ms":47,"top":[[" Ban",12619,0.169],[" Gra",4924,0.1227],[" Apple",10910,0.0561],[" An",1117,0.0463],[" Av",4848,0.044]]},{"ms":56,"top":[["ana",3231,0.8221],["anas",12310,0.1774],["an",276,0.0003],["anna",13506,0.0],["ann",1682,0.0]]},{"ms":59,"top":[[":",42,0.7921],["\n",198,0.066],[" -",731,0.0633],[" (",365,0.0609],["-",29,0.004]]},{"ms":45,"top":[[" A",330,0.4815],[" This",669,0.2377],[" The",378,0.0557],[" Also",4420,0.0219],[" It",657,0.0206]]},{"ms":45,"top":[[" sweet",6243,0.1141],[" versatile",15154,0.1084],[" tropical",8941,0.1002],[" large",1507,0.0893],[" high",904,0.0383]]},{"ms":47,"top":[[",",28,0.4968],[" and",284,0.4539],[" fruit",4354,0.0229],[" tropical",8941,0.0053],[" yellow",5724,0.0025]]},{"ms":46,"top":[[" juicy",32933,0.2533],[" creamy",29521,0.1203],[" crunchy",47979,0.0684],[" versatile",15154,0.0549],[" high",904,0.0531]]},{"ms":48,"top":[[" fruit",4354,0.4801],[",",28,0.4497],[" banana",21285,0.0151],[" and",284,0.0063],[" green",2654,0.0055]]},{"ms":49,"top":[[" with",351,0.4848],[" that",338,0.3278],[" packed",13448,0.0268],[" known",1343,0.0182],[" often",1129,0.0166]]},{"ms":66,"top":[[" a",253,0.9348],[" high",904,0.0132],[" deep",2276,0.0051],[" an",354,0.0043],[" bright",5681,0.0037]]},{"ms":64,"top":[[" sweet",6243,0.1727],[" creamy",29521,0.1197],[" high",904,0.1081],[" crunchy",47979,0.0732],[" thick",4943,0.0535]]},{"ms":59,"top":[[",",28,0.5274],[" and",284,0.2315],[" taste",6309,0.1441],[" flavor",8580,0.0442],[" aroma",25949,0.0062]]},{"ms":107,"top":[[" slightly",5359,0.3298],[" creamy",29521,0.2472],[" sour",12152,0.044],[" butter",7121,0.0394],[" tangy",45241,0.0382]]},{"ms":57,"top":[[" sweet",6243,0.272],[" sour",12152,0.1971],[" tart",24493,0.1569],[" tangy",45241,0.1062],[" acidic",16437,0.0794]]},{"ms":48,"top":[[" flavor",8580,0.4834],[" taste",6309,0.3214],[",",28,0.0901],[" and",284,0.0173],[" fruit",4354,0.0098]]},{"ms":49,"top":[[".",30,0.5772],[" and",284,0.1896],[",",28,0.1378],[" that",338,0.0638],[" similar",1887,0.0059]]},{"ms":42,"top":[["\n",198,0.5431],["\n\n",1116,0.2798],[" It",657,0.0901],[" \n",3717,0.0128],[" \n\n",38028,0.0125]]},{"ms":43,"top":[["2",34,0.993],["\n",198,0.0058],["3",35,0.0001],["Example",8412,0.0001],[" \n",3717,0.0001]]},{"ms":42,"top":[[".",30,1.0],[".\"",1270,0.0],[".(",16259,0.0],[" Kings",15578,0.0],[".,",1143,0.0]]},{"ms":46,"top":[[" Apple",10910,0.3641],[" Orange",19923,0.3108],[" Gra",4924,0.0417],[" Or",1816,0.0326],[" Ap",6938,0.0285]]},{"ms":47,"top":[[":",42,0.9953],[" (",365,0.0018],[",",28,0.001],[" or",355,0.0004],["(",24,0.0001]]},{"ms":43,"top":[[" A",330,0.8546],[" An",1117,0.0787],[" The",378,0.0099],[" Another",5839,0.0064],[" Known",21017,0.0061]]},{"ms":43,"top":[[" medium",5641,0.1341],[" small",1165,0.1173],[" juicy",32933,0.11],[" fruit",4354,0.0752],[" tree",3187,0.0744]]},{"ms":43,"top":[["-",29,0.9626],[",",28,0.0139],[" to",288,0.0083],[" size",2203,0.0075],[" sized",20498,0.0034]]},{"ms":42,"top":[["sized",12254,0.9955],["size",2961,0.0043],["to",1141,0.0],["large",22444,0.0],[" size",2203,0.0]]},{"ms":43,"top":[[",",28,0.4376],[" fruit",4354,0.4188],[" tree",3187,0.0796],[" apple",11977,0.0238],[" or",355,0.0063]]},{"ms":45,"top":[[" juicy",32933,0.2519],[" sweet",6243,0.1605],[" tart",24493,0.1063],[" round",5075,0.0783],[" white",2537,0.0218]]},{"ms":215,"top":[[" fruit",4354,0.9175],[",",28,0.0587],[" tree",3187,0.0122],[" apple",11977,0.004],[" or",355,0.0013]]},{"ms":58,"top":[[" with",351,0.9078],[" that",338,0.0518],[",",28,0.0057],[" typically",3431,0.003],[" similar",1887,0.0028]]},{"ms":51,"top":[[" a",253,0.9675],[" an",354,0.0101],[" the",260,0.0027],[" tart",24493,0.0027],[" crisp",27272,0.0023]]},{"ms":44,"top":[[" sweet",6243,0.2025],[" crisp",27272,0.1253],[" tart",24493,0.1135],[" soft",2375,0.0881],[" medium",5641,0.0758]]},{"ms":47,"top":[[",",28,0.9184],[" flavor",8580,0.0296],[" and",284,0.023],[" taste",6309,0.0133],[" to",288,0.004]]}]},{"question":"What is 2 + 2?","question_tokens":[["What",1780],[" is",314],[" ",216],["2",34],[" +",1232],[" ",216],["2",34],["?",47]],"prompt_length":38,"ended":false,"steps":[{"ms":333,"top":[["2",34,0.2871],["Two",10345,0.1437],["To",2068,0.1186],["The",504,0.0689],["I",57,0.0455]]},{"ms":50,"top":[[" +",1232,0.9589],[" is",314,0.0179],[" and",284,0.0091],["+",27,0.0031],[",",28,0.0028]]},{"ms":51,"top":[[" ",216,0.9998],["2",34,0.0001],[" ?",9148,0.0],[" ...",4563,0.0],[" [",933,0.0]]},{"ms":66,"top":[["2",34,1.0],["0",32,0.0],["1",33,0.0],["3",35,0.0],["6",38,0.0]]},{"ms":73,"top":[[" is",314,0.6349],[" =",446,0.1795],[",",28,0.0398],[" can",416,0.0322],[" equals",16473,0.0175]]},{"ms":64,"top":[[" a",253,0.402],[" an",354,0.2286],[" ",216,0.0524],[" not",441,0.046],[" the",260,0.0416]]},{"ms":53,"top":[[" classic",8170,0.3059],[" simple",2232,0.2528],[" common",1273,0.0689],[" fundamental",4959,0.0639],[" basic",2987,0.0339]]},{"ms":48,"top":[[" arithmetic",20270,0.4331],[" problem",1732,0.135],[" addition",1706,0.0546],[" example",1183,0.0485],[" and",284,0.039]]},{"ms":46,"top":[[" operation",4953,0.604],[" expression",4352,0.166],[" problem",1732,0.0848],[" question",1962,0.0324],[" addition",1706,0.021]]},{"ms":44,"top":[[" that",338,0.4246],[".",30,0.1713],[",",28,0.1281],[" in",281,0.0675],[" where",837,0.0449]]},{"ms":49,"top":[[" can",416,0.2525],[" involves",3445,0.123],[" is",314,0.0869],[" represents",4669,0.0611],[" has",553,0.045]]},{"ms":53,"top":[[" be",325,0.9241],[" seem",2395,0.0171],[" have",457,0.0057],[" lead",1022,0.0056],[" sometimes",2406,0.0043]]},{"ms":62,"top":[[" understood",6182,0.1287],[" expressed",6803,0.0989],[" broken",6792,0.0774],[" represented",6610,0.0576],[" performed",4940,0.0471]]},{"ms":52,"top":[[" by",411,0.3157],[" through",738,0.1803],[" in",281,0.1354],[" and",284,0.0835],[" intuitively",43139,0.0749]]},{"ms":45,"top":[[" converting",16774,0.0498],[" combining",9301,0.0446],[" its",624,0.043],[" people",701,0.0416],[" anyone",4325,0.04]]},{"ms":63,"top":[[" it",357,0.7136],[" the",260,0.1619],[" both",1062,0.0288],[" ",216,0.0212],[" each",971,0.014]]},{"ms":46,"top":[[" into",618,0.5546],[" to",288,0.4029],[" from",429,0.0231],[" back",1056,0.014],[" directly",3319,0.0019]]},{"ms":45,"top":[[" a",253,0.6638],[" an",354,0.0456],[" its",624,0.0398],[" binary",11087,0.0305],[" the",260,0.0268]]},{"ms":48,"top":[[" series",3086,0.1076],[" mathematical",7132,0.0988],[" simple",2232,0.0759],[" decimal",17948,0.0629],[" sum",2028,0.0582]]},{"ms":59,"top":[[" of",282,0.9786],[".",30,0.0063],[":",42,0.0048],[" or",355,0.0018],[",",28,0.0014]]},{"ms":52,"top":[[" simple",2232,0.1338],[" operations",4261,0.0584],[" binary",11087,0.0558],[" equal",4037,0.0518],[" ",216,0.0445]]},{"ms":53,"top":[[" arithmetic",20270,0.111],[",",28,0.0775],[" operations",4261,0.0766],[" addition",1706,0.0658],[" mathematical",7132,0.0649]]},{"ms":63,"top":[[" operations",4261,0.5357],[" steps",3301,0.1214],[" expressions",8208,0.1152],[" sums",24053,0.0252],[".",30,0.0177]]},{"ms":66,"top":[[".",30,0.7],[":",42,0.1232],[",",28,0.0575],[" on",335,0.0157],[" that",338,0.0147]]},{"ms":50,"top":[[" The",378,0.1236],[" Here",3726,0.1079],[" In",533,0.0976],["\n\n",1116,0.0821],[" \n",3717,0.0778]]},{"ms":45,"top":[[" key",1646,0.1697],[" basic",2987,0.0521],[" first",808,0.0487],[" expression",4352,0.0469],[" operation",4953,0.0462]]},{"ms":70,"top":[[" to",288,0.2738],[" is",314,0.2712],[" insight",6808,0.0842],[" here",1535,0.0773],[" difference",3193,0.0668]]},{"ms":129,"top":[[" this",451,0.2787],[" solving",7713,0.2597],[" understanding",1725,0.1685],[" simplifying",38333,0.0472],[" interpreting",16702,0.0148]]},{"ms":70,"top":[[" operation",4953,0.6038],[" is",314,0.0942],[" problem",1732,0.0875],[" calculation",13310,0.0256],[" expression",4352,0.0247]]},{"ms":64,"top":[[" is",314,0.7957],[" lies",5721,0.1777],[" involves",3445,0.0074],[" can",416,0.0036],[",",28,0.0035]]},{"ms":59,"top":[[" understanding",1725,0.3122],[" to",288,0.2011],[" the",260,0.1569],[" recognizing",9233,0.1077],[" that",338,0.0346]]},{"ms":74,"top":[[" the",260,0.4753],[" that",338,0.3387],[" how",638,0.0808],[" its",624,0.0231],[" what",732,0.0216]]},{"ms":71,"top":[[" relationship",1986,0.1556],[" concept",1909,0.084],[" difference",3193,0.0759],[" relationships",3355,0.0717],[" underlying",5750,0.0593]]},{"ms":76,"top":[[" between",826,0.988],[" of",282,0.0042],[" that",338,0.0019],[" established",3251,0.0009],[" and",284,0.0006]]},{"ms":68,"top":[[" the",260,0.674],[" two",827,0.1431],[" ",216,0.0665],[" consecutive",19996,0.0199],[" its",624,0.0193]]},{"ms":63,"top":[[" two",827,0.4751],[" numbers",2966,0.1136],[" variables",6031,0.0691],[" values",2396,0.0667],[" terms",2656,0.027]]},{"ms":76,"top":[[" numbers",2966,0.5648],[" variables",6031,0.0583],[" values",2396,0.0547],[" oper",1529,0.0362],[" digits",18638,0.0316]]},{"ms":97,"top":[[".",30,0.3043],[" and",284,0.2368],[" being",1036,0.1326],[",",28,0.097],[" involved",2773,0.0385]]},{"ms":137,"top":[["\n",198,0.4154],["\n\n",1116,0.2512],[" \n",3717,0.0742],[" In",533,0.044],[" When",1550,0.0314]]},{"ms":378,"top":[["\n",198,0.999],["In",788,0.0002],["2",34,0.0001],["1",33,0.0001],["The",504,0.0001]]}]}];
+const $ = (id) => document.getElementById(id);
+const make = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const visible = (text) => text.replace(/ /g, "␣").replace(/\n/g, "↵");
+
+let run = RUNS[0];
+let shown = 1;   // number of answer tokens on screen
+let timer = null;
+
+function draw() {
+  const step = run.steps[shown - 1];
+  const answer = $("answer");
+  answer.textContent = "";
+  run.steps.slice(0, shown).forEach((s, i) => {
+    const text = s.top[0][0];
+    const isEnd = text === "(end of answer)";
+    const current = i === shown - 1;
+    // A highlighted line break would be invisible, so give it a symbol.
+    const label = isEnd ? (current ? " (end)" : "") : current && /^\n+$/.test(text) ? visible(text) + text : text;
+    const node = make(current ? "mark" : "span", "", label);
+    answer.append(node);
+  });
+
+  const list = $("guesses");
+  list.textContent = "";
+  step.top.forEach(([text, id, probability], i) => {
+    const item = make("li", i === 0 ? "chosen" : "");
+    const word = make("span", "word", text === "(end of answer)" ? text : visible(text));
+    word.title = "token number " + id;
+    const track = make("span", "track");
+    const fill = make("span", "fill");
+    fill.style.width = (probability * 100).toFixed(1) + "%";
+    track.append(fill);
+    const percent = probability < 0.001 ? "<0.1%" : (probability * 100).toFixed(1) + "%";
+    item.append(word, track, make("span", "pct", percent));
+    list.append(item);
+  });
+
+  const done = shown === run.steps.length;
+  $("next").disabled = done;
+  const limit = done && !run.ended ? ", recording stops here" : "";
+  $("status").textContent = `Token ${shown} of ${run.steps.length}, ${step.ms} ms${limit}`;
+  $("play").textContent = timer ? "Pause" : done ? "Play again" : "Play";
+}
+
+function stop() {
+  clearTimeout(timer);
+  timer = null;
+}
+
+function schedule() {
+  const wait = $("real").checked ? run.steps[shown].ms : 450;
+  timer = setTimeout(() => {
+    shown += 1;
+    if (shown < run.steps.length) schedule(); else timer = null;
+    draw();
+  }, wait);
+}
+
+function play() {
+  if (shown === run.steps.length) shown = 1;
+  schedule();
+  draw();
+}
+
+function choose(index) {
+  stop();
+  run = RUNS[index];
+  shown = 1;
+  [...$("questions").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === index)));
+  const tokens = $("tokens");
+  tokens.textContent = "";
+  run.question_tokens.forEach(([text, id]) => {
+    const chip = make("span", "chip", visible(text));
+    chip.append(make("small", "", id));
+    tokens.append(chip);
+  });
+  $("promptNote").textContent =
+    `With the chat instructions around it, the model reads ${run.prompt_length} tokens before answering.`;
+  draw();
+}
+
+RUNS.forEach((r, i) => {
+  const button = make("button", "", r.question);
+  button.addEventListener("click", () => { choose(i); play(); });
+  $("questions").append(button);
+});
+$("play").addEventListener("click", () => { if (timer) { stop(); draw(); } else play(); });
+$("next").addEventListener("click", () => { stop(); shown += 1; draw(); });
+$("restart").addEventListener("click", () => { stop(); shown = 1; draw(); });
+
+choose(0);
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) play();
+</script>
+</body>
+</html>

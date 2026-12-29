@@ -3,6 +3,8 @@
 Runs SmolLM2-135M-Instruct on the processor, written in Python and NumPy.
 No cloud service is used once the model is downloaded.
 
+Project page with a replay of real runs: https://harsh0675.github.io/mini-inference-engine/
+
 ## Setup (PowerShell)
 
     python -m venv .venv
@@ -17,7 +19,7 @@ No cloud service is used once the model is downloaded.
 Each new question rereads the whole conversation, so long chats start answering
 more slowly. Restart the chat to clear it.
 
-Measured on an Intel i5-6300U: about 13 to 18 tokens per second.
+Measured on an Intel i5-6300U: about 10 to 18 tokens per second.
 The model is very small, so answers are simple and often wrong.
 
 ## Try it
