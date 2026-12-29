@@ -11,6 +11,13 @@ Project page with a replay of real runs: https://harsh0675.github.io/mini-infere
     .\.venv\Scripts\python -m pip install -r requirements.txt
     .\.venv\Scripts\python scripts\download_model.py
 
+## The web page
+
+`docs/` is the project page. It can also run the engine in the visitor's browser.
+After changing anything in `engine/`, copy it there:
+
+    .\.venv\Scripts\python scripts\sync_site.py
+
 ## Run
 
     .\.venv\Scripts\python -m engine

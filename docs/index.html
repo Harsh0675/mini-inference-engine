@@ -66,6 +66,11 @@ ol.steps li { margin-bottom: 0.9rem; padding-left: 0.3rem; }
 ol.steps li::marker { font-family: var(--display); font-weight: 700; }
 code { font-family: var(--code); font-size: 0.92em; }
 pre { background: var(--ink); color: #eef1f4; padding: 1rem 1.25rem; border-radius: 6px; overflow-x: auto; font: 0.9rem/1.8 var(--code); }
+[hidden] { display: none !important; }
+progress { width: 100%; max-width: 24rem; height: 0.8rem; accent-color: var(--cobalt); vertical-align: middle; }
+input#question { font: inherit; color: var(--ink); flex: 1 1 14rem; padding: 0.35rem 0.6rem; border: 1px solid var(--ink); border-radius: 4px; }
+.chat .note { margin: 0.6rem 0 0; }
+.chat .answer { min-height: 4rem; }
 footer { border-top: 1px solid var(--line); margin-top: 4rem; padding-top: 1.25rem; color: var(--muted); font-size: 0.95rem; }
 </style>
 </head>
@@ -106,8 +111,30 @@ footer { border-top: 1px solid var(--line); margin-top: 4rem; padding-top: 1.25r
     <span class="status" id="status"></span>
   </div>
 </section>
-<p class="note">A recording of real runs on an Intel i5-6300U, not a live model. These runs always take the likeliest token. The chat in the code adds a little randomness. The first token takes longer because the model reads the whole prompt first.</p>
+<p class="note">A recording of real runs on an Intel i5-6300U, not a live model. <a href="#try">Ask your own question below</a>. These runs always take the likeliest token. The chat in the code adds a little randomness. The first token takes longer because the model reads the whole prompt first.</p>
 <noscript><p>The replay needs JavaScript.</p></noscript>
+
+<h2 id="try">Ask it yourself</h2>
+<p>The same Python engine can run here, inside your browser. Your question stays on your device. The first visit downloads a model of about 270&nbsp;MB from Hugging Face, and running it needs about 1&nbsp;GB of memory, so it may not work on a phone.</p>
+<p>It is slower here than on a computer's own Python, and it answers each question on its own, with no memory of earlier ones.</p>
+<div class="replay chat">
+  <div class="part">
+    <button class="primary" id="load">Load the model (270 MB)</button>
+    <progress id="progress" max="1" value="0" aria-label="Model download" hidden></progress>
+    <p class="note" id="loadStatus" role="status"></p>
+  </div>
+  <form class="part row" id="askForm" hidden>
+    <label for="question">Your question</label>
+    <input id="question" maxlength="200" required autocomplete="off">
+    <button class="primary" id="send">Ask</button>
+    <button type="button" id="halt" disabled>Stop</button>
+  </form>
+  <div class="part" id="replyPart" hidden>
+    <h3>Answer</h3>
+    <div class="answer" id="reply"></div>
+    <p class="note" id="replyStatus" role="status"></p>
+  </div>
+</div>
 
 <h2>From a question to an answer</h2>
 <ol class="steps">
@@ -234,5 +261,6 @@ $("restart").addEventListener("click", () => { stop(); shown = 1; draw(); });
 choose(0);
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) play();
 </script>
+<script src="chat.js"></script>
 </body>
 </html>
