@@ -1,0 +1,35 @@
+# Mini local inference engine
+
+Runs SmolLM2-135M-Instruct on the processor, written in Python and NumPy.
+No cloud service is used once the model is downloaded.
+
+## Setup (PowerShell)
+
+    python -m venv .venv
+    .\.venv\Scripts\python -m pip install -r requirements.txt
+    .\.venv\Scripts\python scripts\download_model.py
+
+## Run
+
+    .\.venv\Scripts\python -m engine
+
+`/exit` quits and Ctrl+C stops an answer.
+
+Measured on an Intel i5-6300U: about 13 to 18 tokens per second.
+The model is very small, so answers are simple and often wrong.
+
+## Tests
+
+    .\.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+    .\.venv\Scripts\python -m pip install -r requirements-dev.txt
+    .\.venv\Scripts\python -m pytest
+
+## How it fits together
+
+| File | What it does |
+|------|--------------|
+| `engine/loader.py` | Reads the model's settings and weights |
+| `engine/tokenizer.py` | Turns text into token numbers and back |
+| `engine/model.py` | Runs the model's layers, with a key/value cache |
+| `engine/generate.py` | Picks the next token and streams text |
+| `engine/__main__.py` | The chat in the command line |
