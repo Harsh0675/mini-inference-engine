@@ -1,8 +1,11 @@
 """Pick tokens one at a time and turn them into text."""
 import codecs
-from collections.abc import Iterator
+from collections.abc import Generator
 
 import numpy as np
+
+# Feeding a long prompt in pieces keeps attention's memory use small.
+PROMPT_CHUNK = 256
 
 
 def sample(logits: np.ndarray, temperature: float, top_p: float,
@@ -20,21 +23,30 @@ def sample(logits: np.ndarray, temperature: float, top_p: float,
 
 
 def generate(model, tok, prompt_ids: list[int], max_new: int = 256, temperature: float = 0.7,
-             top_p: float = 0.9, seed: int | None = None) -> Iterator[str]:
-    """Yield the answer piece by piece; a piece is empty while a character is incomplete."""
+             top_p: float = 0.9, seed: int | None = None) -> Generator[str, None, str]:
+    """Yield the answer piece by piece; a piece is empty while a character is incomplete.
+
+    Returns "stop" if the model ended its answer, "length" if a limit cut it off.
+    """
     if len(prompt_ids) >= model.max_tokens:
         raise ValueError(f"prompt is too long: {len(prompt_ids)} tokens, "
                          f"the limit is {model.max_tokens}")
     rng = np.random.default_rng(seed)
     cache = model.new_cache()
     text = codecs.getincrementaldecoder("utf-8")("replace")
-    ids = prompt_ids
+    *earlier, ids = [prompt_ids[i:i + PROMPT_CHUNK]
+                     for i in range(0, len(prompt_ids), PROMPT_CHUNK)]
+    for chunk in earlier:
+        model.forward(chunk, cache)
+    reason = "length"
     for _ in range(min(max_new, model.max_tokens - len(prompt_ids))):
         token = sample(model.forward(ids, cache), temperature, top_p, rng)
         if token == tok.eos_id:
+            reason = "stop"
             break
         yield text.decode(tok.token_bytes(token))
         ids = [token]
     rest = text.decode(b"", final=True)
     if rest:
         yield rest
+    return reason

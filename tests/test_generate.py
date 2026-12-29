@@ -65,3 +65,40 @@ def test_greedy_matches_reference(model, tokenizer, ref_model):
     want = [i for i in full[len(ids):].tolist() if i != tokenizer.eos_id]
     got = "".join(generate(model, tokenizer, ids, max_new=20, temperature=0))
     assert got == tokenizer.decode(want)
+
+
+class SizeRecorder(FakeModel):
+    def __init__(self, end_token):
+        super().__init__([])
+        self.end_token, self.sizes = end_token, []
+
+    def forward(self, ids, cache):
+        self.sizes.append(len(ids))
+        self.script = [self.end_token]
+        return super().forward(ids, cache)
+
+
+def test_long_prompt_is_fed_in_chunks(tokenizer):
+    model = SizeRecorder(tokenizer.eos_id)
+    assert list(generate(model, tokenizer, [1] * 600, temperature=0)) == []
+    assert model.sizes == [256, 256, 88]
+
+
+def stop_reason(stream):
+    while True:
+        try:
+            next(stream)
+        except StopIteration as done:
+            return done.value
+
+
+@pytest.mark.parametrize("script_end, max_new, max_tokens, reason", [
+    (False, 4, 8192, "length"),
+    (False, 256, 8, "length"),
+    (True, 256, 8192, "stop"),
+])
+def test_reports_why_it_stopped(tokenizer, script_end, max_new, max_tokens, reason):
+    token = tokenizer.eos_id if script_end else tokenizer.encode("a")[0]
+    model = FakeModel([token] * 20, max_tokens=max_tokens)
+    stream = generate(model, tokenizer, [1] * 3, max_new=max_new, temperature=0)
+    assert stop_reason(stream) == reason

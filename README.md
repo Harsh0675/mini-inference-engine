@@ -13,7 +13,9 @@ No cloud service is used once the model is downloaded.
 
     .\.venv\Scripts\python -m engine
 
-`/exit` quits and Ctrl+C stops an answer.
+`/exit` quits and Ctrl+C stops an answer. An answer stops after 256 tokens.
+Each new question rereads the whole conversation, so long chats start answering
+more slowly. Restart the chat to clear it.
 
 Measured on an Intel i5-6300U: about 13 to 18 tokens per second.
 The model is very small, so answers are simple and often wrong.

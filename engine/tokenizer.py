@@ -1,9 +1,10 @@
 """Byte-level BPE tokenizer, built from the model's tokenizer.json."""
-import json
 import re
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
+
+from engine.loader import read_json
 
 DEFAULT_SYSTEM = "You are a helpful AI assistant named SmolLM, trained by Hugging Face"
 CONTRACTIONS = ("'s", "'t", "'re", "'ve", "'m", "'ll", "'d")
@@ -67,7 +68,7 @@ def _split_digits(text: str) -> list[str]:
 
 class Tokenizer:
     def __init__(self, model_dir: Path):
-        data = json.loads((Path(model_dir) / "tokenizer.json").read_text(encoding="utf-8"))
+        data = read_json(Path(model_dir) / "tokenizer.json", ("model", "added_tokens"))
         self._vocab: dict[str, int] = data["model"]["vocab"]
         merges = [m.split(" ") if isinstance(m, str) else m for m in data["model"]["merges"]]
         self._ranks = {(a, b): rank for rank, (a, b) in enumerate(merges)}
@@ -91,7 +92,8 @@ class Tokenizer:
             if rank == float("inf"):
                 break
             parts[i:i + 2] = [parts[i] + parts[i + 1]]
-        return tuple(self._vocab[p] for p in parts)
+        # A few rare bytes have no token; the reference drops them too.
+        return tuple(self._vocab[p] for p in parts if p in self._vocab)
 
     def encode(self, text: str) -> list[int]:
         ids: list[int] = []

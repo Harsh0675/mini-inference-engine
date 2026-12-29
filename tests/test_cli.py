@@ -1,3 +1,5 @@
+import pytest
+
 import engine.__main__ as cli
 
 
@@ -71,3 +73,13 @@ def test_ctrl_c_keeps_chat_open(monkeypatch):
 
     out = run_with(monkeypatch, ["one", "two"], stub)
     assert "stopped" in out and "second answer" in out
+
+
+@pytest.mark.parametrize("reason, noted", [("length", True), ("stop", False)])
+def test_says_when_answer_is_cut_off(monkeypatch, reason, noted):
+    def stub(*a, **k):
+        yield "half a sen"
+        return reason
+
+    out = run_with(monkeypatch, ["hi"], stub)
+    assert ("length limit" in out) is noted

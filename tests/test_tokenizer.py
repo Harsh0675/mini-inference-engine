@@ -58,3 +58,8 @@ def test_eos(tok, ref_tokenizer):
 def test_token_bytes_join_to_text(tok):
     ids = tok.encode("a 🚀 <|im_end|>")
     assert b"".join(tok.token_bytes(i) for i in ids).decode() == "a 🚀 <|im_end|>"
+
+
+@pytest.mark.parametrize("text", ["hi \x04", "\x04\x06\x16", "a\U00040000b"])
+def test_bytes_missing_from_vocabulary(tok, file_tokenizer, text):
+    assert tok.encode(text) == file_tokenizer(text)

@@ -26,8 +26,14 @@ def run(model, tok, read: Callable[[], str], write: Callable[[str], None]) -> No
             continue
         messages = [*history, {"role": "user", "content": question}]
         answer, count, start = [], 0, time.perf_counter()
+        reason = None
+
+        def stream():
+            nonlocal reason
+            reason = yield from generate(model, tok, tok.encode(tok.chat_prompt(messages)))
+
         try:
-            for piece in generate(model, tok, tok.encode(tok.chat_prompt(messages))):
+            for piece in stream():
                 write(piece)
                 answer.append(piece)
                 count += 1
@@ -39,6 +45,8 @@ def run(model, tok, read: Callable[[], str], write: Callable[[str], None]) -> No
             write(f"{error}. The conversation so far was cleared; ask again.\n")
             continue
         speed = count / max(time.perf_counter() - start, 1e-9)
+        if reason == "length":
+            write("\n[answer cut off at the length limit]")
         write(f"\n[{count} tokens, {speed:.1f} tokens/s]\n")
         history = [*messages, {"role": "assistant", "content": "".join(answer)}]
 

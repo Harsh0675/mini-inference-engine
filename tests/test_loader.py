@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from engine.loader import load_config, load_weights
+from engine.tokenizer import Tokenizer
 
 
 def test_config(model_dir):
@@ -35,5 +36,20 @@ def test_missing_file_is_named(tmp_path):
 def test_truncated_file_is_named(tmp_path, model_dir):
     with open(model_dir / "model.safetensors", "rb") as f:
         (tmp_path / "model.safetensors").write_bytes(f.read(1_000_000))
+    with pytest.raises(ValueError, match="model.safetensors"):
+        load_weights(tmp_path)
+
+
+@pytest.mark.parametrize("name", ["config.json", "tokenizer.json"])
+@pytest.mark.parametrize("content", [b"", b'{"half": ', b"<html>", b"{}"])
+def test_damaged_json_file_is_named(tmp_path, name, content):
+    (tmp_path / name).write_bytes(content)
+    load = load_config if name == "config.json" else Tokenizer
+    with pytest.raises(ValueError, match=name):
+        load(tmp_path)
+
+
+def test_damaged_weights_header_is_named(tmp_path):
+    (tmp_path / "model.safetensors").write_bytes((100).to_bytes(8, "little") + b"x" * 100)
     with pytest.raises(ValueError, match="model.safetensors"):
         load_weights(tmp_path)
