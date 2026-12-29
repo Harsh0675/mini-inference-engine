@@ -18,3 +18,18 @@ def ref_tokenizer():
     from transformers import AutoTokenizer
 
     return AutoTokenizer.from_pretrained(MODEL)
+
+
+@pytest.fixture(scope="session")
+def model():
+    from engine.model import Model
+
+    return Model(MODEL)
+
+
+@pytest.fixture(scope="session")
+def ref_model():
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    return AutoModelForCausalLM.from_pretrained(MODEL, dtype=torch.float32).eval()
