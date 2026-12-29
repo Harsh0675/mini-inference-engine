@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest
+transformers
+# torch: pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch
