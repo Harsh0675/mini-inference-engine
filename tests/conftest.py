@@ -33,3 +33,10 @@ def ref_model():
     from transformers import AutoModelForCausalLM
 
     return AutoModelForCausalLM.from_pretrained(MODEL, dtype=torch.float32).eval()
+
+
+@pytest.fixture(scope="session")
+def tokenizer():
+    from engine.tokenizer import Tokenizer
+
+    return Tokenizer(MODEL)
